@@ -82,7 +82,7 @@ export default function Home() {
   const [mealBusy, setMealBusy] = useState(false);
   const [mealError, setMealError] = useState('');
   const [showManual, setShowManual] = useState(false);
-  const [manual, setManual] = useState({ calories: '420', protein: '24', carbs: '48', fats: '14', foods: 'A nourishing meal' });
+  const [manual, setManual] = useState({ calories: '0', protein: '0', carbs: '0', fats: '0', foods: '' });
   const [toast, setToast] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const snapshotFileRef = useRef<HTMLInputElement>(null);
@@ -348,7 +348,17 @@ export default function Home() {
     finally { setMealBusy(false); }
   };
   const saveManual = () => {
-    const entry = { id: `meal-${Date.now()}`, time: currentLocalTime, foods: manual.foods.split(',').map(s => s.trim()).filter(Boolean), calories: Number(manual.calories), protein: Number(manual.protein), carbs: Number(manual.carbs), fats: Number(manual.fats) };
+    const foods = manual.foods.split(',').map(s => s.trim()).filter(Boolean).slice(0, 10);
+    const values = { calories: Number(manual.calories), protein: Number(manual.protein), carbs: Number(manual.carbs), fats: Number(manual.fats) };
+    if (Object.values(values).some(value => !Number.isFinite(value) || value < 0 || value > 100000)) {
+      setMealError('Enter valid non-negative nutrition values.');
+      return;
+    }
+    if (!foods.length && Object.values(values).every(value => value === 0)) {
+      setMealError('Add a food name or at least one nutrition value.');
+      return;
+    }
+    const entry = { id: `meal-${Date.now()}`, time: currentLocalTime, foods, calories: Math.round(values.calories), protein: Math.round(values.protein), carbs: Math.round(values.carbs), fats: Math.round(values.fats) };
     setMeal(entry); setMealLog(items => [...items, entry]); setMealError('');
   };
   const signInWithGoogle = async () => {
@@ -417,7 +427,7 @@ export default function Home() {
       try {
         const value = JSON.parse(String(reader.result));
         if (!value || value.schemaVersion !== 1 || !Array.isArray(value.reminders) || !Array.isArray(value.meals) || !value.sleep || !Number.isFinite(value.waterMl) || !Number.isFinite(value.waterGoalMl)) throw new Error('This file is not a HealthyDay patient snapshot.');
-        const validReminders = value.reminders.filter((item: Reminder) => item && typeof item.id === 'string' && typeof item.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(item.time) && typeof item.title === 'string' && typeof item.detail === 'string' && ['meal', 'pill', 'water'].includes(item.kind) && typeof item.done === 'boolean');
+        const validReminders = value.reminders.filter((item: Reminder) => item && typeof item.id === 'string' && typeof item.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(item.time) && typeof item.title === 'string' && typeof item.detail === 'string' && ['meal', 'pill', 'water', 'class', 'meeting', 'task', 'personal'].includes(item.kind) && typeof item.done === 'boolean');
         const validMeals = value.meals.filter((item: MealLogItem) => item && typeof item.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(item.time) && Array.isArray(item.foods) && ['calories', 'protein', 'carbs', 'fats'].every(key => Number.isFinite(Number((item as unknown as Record<string, unknown>)[key])))).map((item: MealLogItem, index: number) => ({ id: typeof item.id === 'string' ? item.id : `imported-meal-${index}`, time: item.time, foods: item.foods.map(String), calories: Math.max(0, Math.round(Number(item.calories))), protein: Math.max(0, Math.round(Number(item.protein))), carbs: Math.max(0, Math.round(Number(item.carbs))), fats: Math.max(0, Math.round(Number(item.fats))) }));
         const sleep = value.sleep;
         if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(sleep.firstEvent) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(sleep.bedtime75) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(sleep.bedtime90) || (sleep.actualBedtime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(sleep.actualBedtime))) throw new Error('The snapshot sleep schedule is incomplete.');
