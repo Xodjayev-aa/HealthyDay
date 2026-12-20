@@ -15,13 +15,13 @@ Open [http://localhost:3000](http://localhost:3000). Guest mode works immediatel
 ## Features
 
 - **Reverse sleep planner:** enter tomorrow's first event and preparation/commute time; bedtime suggestions count back 7.5 and 9 hours (five or six 90-minute cycles) and a caffeine cutoff eight hours before the 7.5-hour bedtime suggestion.
-- **Daily timeline:** recurring meal, water, and supplement reminders plus custom classes, meetings, tasks, and personal events. Daily completion resets at the device's local calendar date; recent local daily nutrition/hydration summaries are retained for up to 90 days. Browser notifications can vibrate on supported devices.
+- **Daily timeline:** recurring meal, water, and supplement reminders plus custom classes, meetings, tasks, and personal events. Daily completion resets at the device's local calendar date; recent local daily nutrition/hydration summaries are retained for up to 90 days. Browser notifications can vibrate on supported devices while the app is open; reliable closed-app alarms require a push-notification backend and device permission.
 - **Meal snapshot:** analyze a meal description or photo using Groq Vision, or enter calories and macros manually. AI results are estimates, not medical advice.
 - **Watch Glance Mode:** a compact view of the next reminder and hydration progress.
 - **Calendar export:** downloads a standard `.ics` file containing the day's reminders and display alarms, which can be imported into a calendar/watch ecosystem.
 - **Theme toggle:** light and dark themes.
 - **Installable PWA:** standalone web app manifest, scalable SVG app icons, and a small offline shell service worker. Use **Install App** in a supported browser; on iPhone/iPad Safari, tap Share → Add to Home Screen.
-- **Doctor / Caregiver View:** a wide-screen clinical summary of hydration progress, taken/missed/upcoming pills, daily meal and macro log, and planned-versus-observed bedtime. Export a shareable JSON snapshot or print the report; import a HealthyDay snapshot JSON to review another day. Demo meal entries are preloaded to make the report useful on first launch.
+- **Doctor / Caregiver View:** a wide-screen clinical summary of hydration progress, taken/missed/upcoming pills, daily meal and macro log, and planned-versus-observed bedtime. Export a shareable JSON snapshot or print the report; import a HealthyDay snapshot JSON to review another day. Meal history starts empty and reflects only entries the user adds.
 - **Optional Google sign-in & Supabase sync:** stay in Guest Mode by default, or sign in with Google to associate water, reminders, and the first event with your Supabase user ID.
 
 ## Groq meal estimates
@@ -43,7 +43,7 @@ NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your_anon_key
 ```
 
-Create a table for the guest snapshot (run in Supabase SQL editor). Existing installations must also add the local-day column with the migration below:
+Create the table below in the Supabase SQL Editor if it does not exist. For an existing table, run the `ALTER TABLE` statement below (do not paste the file path into the SQL Editor). The same statement is also stored in `supabase/migrations/20261220_add_day_key.sql`:
 
 ```sql
 create table public.healthyday_state (
