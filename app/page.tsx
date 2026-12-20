@@ -7,10 +7,11 @@ import { escapeICSText, sleepSchedule, sumNutrition } from '@/lib/calculations';
 import {
   Activity, ArrowDownRight, ArrowRight, Bell, CalendarDays, Check, CheckCircle2,
   CircleHelp, Cloud, Coffee, Download, Droplets, FileUp, Flame, GlassWater, Heart, Leaf, Moon, MoreHorizontal,
-  Pill, Plus, Printer, Stethoscope, Sun, Sunrise, Upload, Watch, X, Zap
+  Pill, Plus, Printer, Stethoscope, Sun, Sunrise, Upload, Watch, X, Zap,
+  BookOpen, BriefcaseBusiness, ListTodo, UserRound
 } from 'lucide-react';
 
-type Reminder = { id: string; time: string; title: string; detail: string; kind: 'meal' | 'pill' | 'water'; done: boolean };
+type Reminder = { id: string; time: string; title: string; detail: string; kind: 'meal' | 'pill' | 'water' | 'class' | 'meeting' | 'task' | 'personal'; done: boolean };
 type Meal = { foods: string[]; calories: number; protein: number; carbs: number; fats: number };
 type MealLogItem = Meal & { id: string; time: string };
 type PatientSnapshot = {
@@ -25,13 +26,8 @@ type PatientSnapshot = {
   sleep: { firstEvent: string; prepMinutes: number; bedtime75: string; bedtime90: string; actualBedtime: string };
 };
 type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }> };
-const initialMealLog: MealLogItem[] = [
-  { id: 'sample-breakfast', time: '09:30', foods: ['Greek yogurt, berries & granola'], calories: 420, protein: 24, carbs: 48, fats: 14 },
-  { id: 'sample-lunch', time: '13:00', foods: ['Roasted vegetable grain bowl'], calories: 610, protein: 26, carbs: 58, fats: 19 },
-  { id: 'sample-snack', time: '16:00', foods: ['Apple & almond butter'], calories: 210, protein: 6, carbs: 20, fats: 5 },
-];
 const initialReminders: Reminder[] = [
-  { id: 'water-1', time: '09:00', title: 'Drink water', detail: 'A fresh start · 250 ml', kind: 'water', done: true },
+  { id: 'water-1', time: '09:00', title: 'Drink water', detail: 'A fresh start · 250 ml', kind: 'water', done: false },
   { id: 'breakfast', time: '09:30', title: 'Breakfast', detail: 'Greek yogurt, berries & granola', kind: 'meal', done: false },
   { id: 'vitamins', time: '10:00', title: 'Daily vitamins', detail: 'Vitamin D · with your meal', kind: 'pill', done: false },
   { id: 'water-2', time: '11:00', title: 'Water break', detail: 'Keep your energy up · 250 ml', kind: 'water', done: false },
@@ -46,6 +42,7 @@ const fmtTime = (h: number, m: number) => {
 const toMinutes = (time: string) => { const [h, m] = time.split(':').map(Number); return h * 60 + m; };
 const toClock = (minutes: number) => `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 const localClockValue = (date: Date) => `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+const localDayKey = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 const formatNumber = (value: number) => Math.round(value).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 function IconBox({ children, tone = 'mint' }: { children: React.ReactNode; tone?: string }) {
   return <span className={`icon-box ${tone}`}>{children}</span>;
@@ -68,11 +65,14 @@ export default function Home() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [localStateLoaded, setLocalStateLoaded] = useState(false);
-  const [water, setWater] = useState(1250);
+  const [water, setWater] = useState(0);
+  const [activeDayKey, setActiveDayKey] = useState('');
+  const [newReminderOpen, setNewReminderOpen] = useState(false);
+  const [newReminder, setNewReminder] = useState({ time: '09:00', title: '', detail: '', kind: 'task' as Reminder['kind'] });
   const [firstEvent, setFirstEvent] = useState('08:00');
   const [prep, setPrep] = useState(45);
   const [reminders, setReminders] = useState(initialReminders);
-  const [mealLog, setMealLog] = useState(initialMealLog);
+  const [mealLog, setMealLog] = useState<MealLogItem[]>([]);
   const [notifications, setNotifications] = useState(() => typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted');
   const [cloudLoadedFor, setCloudLoadedFor] = useState<string | null>(null);
   const [photo, setPhoto] = useState('');
@@ -116,25 +116,63 @@ export default function Home() {
   const authEmail = authUser?.email || '';
   const accountInitial = (authDisplayName || 'G').trim().charAt(0).toUpperCase();
   useEffect(() => {
+    const today = localDayKey();
     try {
       const saved = localStorage.getItem('healthyday-v1');
       if (saved) {
         const data = JSON.parse(saved);
-        if (typeof data.water === 'number') setWater(data.water);
-        if (Array.isArray(data.reminders)) setReminders(data.reminders);
-        if (Array.isArray(data.mealLog)) setMealLog(data.mealLog);
-        if (typeof data.actualBedtime === 'string') setActualBedtime(data.actualBedtime);
+        const sameDay = data.dayKey === today;
+        if (sameDay) {
+          if (typeof data.water === 'number') setWater(data.water);
+          if (Array.isArray(data.mealLog)) setMealLog(data.mealLog);
+          if (typeof data.actualBedtime === 'string') setActualBedtime(data.actualBedtime);
+        } else if (data.dayKey && (typeof data.water === 'number' || Array.isArray(data.mealLog))) {
+          const history = JSON.parse(localStorage.getItem('healthyday-history-v1') || '[]');
+          history.push({ dayKey: data.dayKey, water: Number(data.water) || 0, meals: Array.isArray(data.mealLog) ? data.mealLog : [] });
+          localStorage.setItem('healthyday-history-v1', JSON.stringify(history.slice(-90)));
+        }
+        if (Array.isArray(data.reminders)) setReminders(data.reminders.map((item: Reminder) => ({ ...item, done: sameDay ? Boolean(item.done) : false })));
         if (typeof data.firstEvent === 'string') setFirstEvent(data.firstEvent);
         if (typeof data.prep === 'number') setPrep(data.prep);
         if (typeof data.dark === 'boolean') setDark(data.dark);
       }
-    } catch { /* start with friendly demo data */ }
-    finally { setLocalStateLoaded(true); }
+    } catch { /* start with a clean day if saved data is unreadable */ }
+    finally { setActiveDayKey(today); setLocalStateLoaded(true); }
   }, []);
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    localStorage.setItem('healthyday-v1', JSON.stringify({ water, reminders, mealLog, actualBedtime, firstEvent, prep, dark }));
-  }, [water, reminders, mealLog, actualBedtime, firstEvent, prep, dark]);
+    if (typeof window === 'undefined' || !localStateLoaded || !activeDayKey) return;
+    localStorage.setItem('healthyday-v1', JSON.stringify({ dayKey: activeDayKey, water, reminders, mealLog, actualBedtime, firstEvent, prep, dark }));
+  }, [localStateLoaded, activeDayKey, water, reminders, mealLog, actualBedtime, firstEvent, prep, dark]);
+  useEffect(() => {
+    if (!localStateLoaded) return;
+    const checkNewDay = () => {
+      const today = localDayKey();
+      if (activeDayKey && today !== activeDayKey) {
+        try {
+          const history = JSON.parse(localStorage.getItem('healthyday-history-v1') || '[]');
+          history.push({ dayKey: activeDayKey, water, meals: mealLog });
+          localStorage.setItem('healthyday-history-v1', JSON.stringify(history.slice(-90)));
+        } catch { /* history is best-effort */ }
+        setActiveDayKey(today);
+        setWater(0);
+        setMealLog([]);
+        setReminders(items => items.map(item => ({ ...item, done: false })));
+        setActualBedtime('');
+        setMeal(null);
+        setMealError('');
+        notify('A new day has started. Your daily progress is reset.');
+      }
+    };
+    const timer = window.setInterval(checkNewDay, 15000);
+    window.addEventListener('focus', checkNewDay);
+    document.addEventListener('visibilitychange', checkNewDay);
+    checkNewDay();
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', checkNewDay);
+      document.removeEventListener('visibilitychange', checkNewDay);
+    };
+  }, [localStateLoaded, activeDayKey, water, mealLog]);
   useEffect(() => {
     const client = supabase;
     if (!client) return;
@@ -154,12 +192,15 @@ export default function Home() {
     if (!userId) { setCloudLoadedFor(null); return; }
     let active = true;
     setCloudLoadedFor(null);
-    client.from('healthyday_state').select('water_ml, reminders, first_event').eq('id', userId).maybeSingle().then(({ data, error }) => {
+    client.from('healthyday_state').select('water_ml, reminders, first_event, day_key').eq('id', userId).maybeSingle().then(({ data, error }) => {
       if (!active) return;
       if (error) console.error('HealthyDay account restore failed:', error.message);
       if (data) {
-        if (typeof data.water_ml === 'number') setWater(data.water_ml);
-        if (Array.isArray(data.reminders)) setReminders(data.reminders as Reminder[]);
+        const today = localDayKey();
+        const sameDay = data.day_key === today;
+        setActiveDayKey(today);
+        setWater(sameDay && typeof data.water_ml === 'number' ? data.water_ml : 0);
+        if (Array.isArray(data.reminders)) setReminders((data.reminders as Reminder[]).map(item => ({ ...item, done: sameDay ? Boolean(item.done) : false })));
         if (typeof data.first_event === 'string') setFirstEvent(data.first_event);
       }
       setCloudLoadedFor(userId);
@@ -176,12 +217,13 @@ export default function Home() {
         water_ml: water,
         reminders,
         first_event: firstEvent,
+        day_key: activeDayKey,
         updated_at: new Date().toISOString(),
       }, { onConflict: 'id' });
       if (error) console.error('HealthyDay account sync failed:', error.message);
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [authUser?.id, localStateLoaded, cloudLoadedFor, water, reminders, firstEvent]);
+  }, [authUser?.id, localStateLoaded, cloudLoadedFor, water, reminders, firstEvent, activeDayKey]);
   useEffect(() => {
     const updateClientClock = () => {
       const now = new Date();
@@ -288,6 +330,7 @@ export default function Home() {
         water_ml: water,
         reminders,
         first_event: firstEvent,
+        day_key: activeDayKey,
         updated_at: new Date().toISOString(),
       }, { onConflict: 'id' });
       if (error) throw error;
