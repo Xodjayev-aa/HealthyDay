@@ -26,15 +26,7 @@ type PatientSnapshot = {
   sleep: { firstEvent: string; prepMinutes: number; bedtime75: string; bedtime90: string; actualBedtime: string };
 };
 type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }> };
-const initialReminders: Reminder[] = [
-  { id: 'water-1', time: '09:00', title: 'Drink water', detail: 'A fresh start · 250 ml', kind: 'water', done: false },
-  { id: 'breakfast', time: '09:30', title: 'Breakfast', detail: 'Greek yogurt, berries & granola', kind: 'meal', done: false },
-  { id: 'vitamins', time: '10:00', title: 'Daily vitamins', detail: 'Vitamin D · with your meal', kind: 'pill', done: false },
-  { id: 'water-2', time: '11:00', title: 'Water break', detail: 'Keep your energy up · 250 ml', kind: 'water', done: false },
-  { id: 'lunch', time: '13:00', title: 'Lunch', detail: 'A colorful, balanced plate', kind: 'meal', done: false },
-  { id: 'water-3', time: '15:00', title: 'Water break', detail: 'One more glass · 250 ml', kind: 'water', done: false },
-  { id: 'magnesium', time: '20:30', title: 'Wind-down', detail: 'Magnesium · before bed', kind: 'pill', done: false },
-];
+const initialReminders: Reminder[] = []; // Start with an honest blank schedule; users add their own events.
 const fmtTime = (h: number, m: number) => {
   const hour = ((h % 24) + 24) % 24;
   return `${hour % 12 || 12}:${String(m).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
