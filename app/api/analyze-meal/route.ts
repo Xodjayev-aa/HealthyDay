@@ -2,74 +2,69 @@ import { NextRequest, NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
 
+const jsonError = (error: string, status: number) => NextResponse.json({ error }, { status });
+
 export async function POST(request: NextRequest) {
-  const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) {
-    return NextResponse.json({ error: 'AI estimates are not configured yet. Add a meal below, or enter a manual estimate.' }, { status: 503 });
-  }
-
+  let body: Record<string, unknown>;
   try {
-    const body = await request.json();
-    const mealName = typeof body.mealName === 'string' ? body.mealName.trim().slice(0, 300) : '';
-    const image = typeof body.image === 'string' ? body.image : '';
-    if (!mealName && !image) return NextResponse.json({ error: 'Add a meal name or photo to continue.' }, { status: 400 });
-    if (image && (!/^data:image\/(png|jpeg|jpg|webp|gif);base64,/.test(image) || image.length > 9_000_000)) {
-      return NextResponse.json({ error: 'Use a JPG, PNG, WEBP or GIF image smaller than 6 MB.' }, { status: 400 });
-    }
+    body = await request.json();
+  } catch {
+    return jsonError('Request must contain valid JSON. You can still enter nutrition manually.', 400);
+  }
+  const mealName = typeof body.mealName === 'string' ? body.mealName.trim().slice(0, 300) : '';
+  const image = typeof body.image === 'string' ? body.image : '';
+  if (!mealName && !image) return jsonError('Add a meal name or photo to continue.', 400);
+  if (image && (!/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(image) || image.length > 5_600_000)) {
+    return jsonError('Use a valid JPG, PNG, WEBP or GIF image no larger than 4 MB. You can also enter nutrition manually.', 400);
+  }
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) return jsonError('AI estimates are not configured yet. Add a meal below, or enter a manual estimate.', 503);
 
-    const promptText = `Estimate the nutrition in this meal${mealName ? `, described as: ${mealName}` : ''}. Return only a valid JSON object with this exact shape: {"foods":["food item"],"calories": number, "protein": number, "carbs": number, "fats": number}. Use plausible approximate whole-number values for the visible/mentioned serving. Do not include markdown or extra keys.`;
+  const promptText = `Estimate the nutrition in this meal${mealName ? `, described as: ${mealName}` : ''}. Return only a valid JSON object with this exact shape: {"foods":["food item"],"calories": number, "protein": number, "carbs": number, "fats": number}. Use plausible approximate whole-number values for the visible/mentioned serving. Do not include markdown or extra keys.`;
+  const model = image ? 'qwen/qwen3.8-27b' : 'openai/gpt-oss-120b';
+  const messages = image
+    ? [{ role: 'user', content: [{ type: 'text', text: promptText }, { type: 'image_url', image_url: { url: image } }] }]
+    : [{ role: 'user', content: promptText }];
 
-    const model = image
-      ? 'qwen/qwen3.8-27b'
-      : 'openai/gpt-oss-120b';
-
-    const messages = image
-      ? [{
-          role: 'user',
-          content: [
-            { type: 'text', text: promptText },
-            { type: 'image_url', image_url: { url: image } },
-          ],
-        }]
-      : [{ role: 'user', content: promptText }];
-
-    const groq = await fetch('https://groq.com', {
+  let upstream: Response;
+  try {
+    upstream = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model,
-        messages,
-        temperature: 0.2,
-        max_tokens: 400,
-        response_format: { type: 'json_object' },
-      }),
-    });
-
-    if (!groq.ok) {
-      const details = await groq.text();
-      console.error('Groq meal analysis failed:', groq.status, details.slice(0, 500));
-      let reason = 'Meal analysis failed. Try again or use manual entry.';
-      try {
-        const errJson = JSON.parse(details);
-        if (errJson?.error?.message) reason = errJson.error.message;
-      } catch { /* ignore */ }
-      return NextResponse.json({ error: reason }, { status: 502 });
-    }
-
-    const result = await groq.json();
-    const text = result.choices?.[0]?.message?.content;
-    const parsed = JSON.parse(typeof text === 'string' ? text : '');
-    const numeric = (value: unknown) => Number.isFinite(Number(value)) ? Math.max(0, Math.round(Number(value))) : 0;
-
-    return NextResponse.json({
-      foods: Array.isArray(parsed.foods) ? parsed.foods.map((food: unknown) => String(food).slice(0, 80)).slice(0, 10) : [],
-      calories: numeric(parsed.calories),
-      protein: numeric(parsed.protein),
-      carbs: numeric(parsed.carbs),
-      fats: numeric(parsed.fats),
+      body: JSON.stringify({ model, messages, max_completion_tokens: 400, response_format: { type: 'json_object' } }),
+      signal: AbortSignal.timeout(25_000),
     });
   } catch (error) {
-    console.error('Meal analysis request error:', error);
-    return NextResponse.json({ error: 'We couldn’t read that meal. Please try again or enter it manually.' }, { status: 500 });
+    const timeout = error instanceof Error && error.name === 'TimeoutError';
+    return jsonError(timeout ? 'Meal analysis timed out. Try again or enter nutrition manually.' : 'Meal analysis is temporarily unavailable. Please enter nutrition manually.', 503);
+  }
+  if (!upstream.ok) {
+    const status = upstream.status === 429 ? 429 : upstream.status === 401 || upstream.status === 403 ? 503 : upstream.status >= 500 ? 503 : 502;
+    const message = upstream.status === 429 ? 'Meal analysis is busy right now. Please wait a moment or enter nutrition manually.'
+      : upstream.status === 401 || upstream.status === 403 ? 'Meal analysis is not configured correctly. Please enter nutrition manually.'
+      : 'Meal analysis could not process that request. Try again or enter nutrition manually.';
+    console.error('Groq meal analysis failed:', upstream.status);
+    return jsonError(message, status);
+  }
+  try {
+    const result: unknown = await upstream.json();
+    const text = (result as { choices?: Array<{ message?: { content?: unknown } }> })?.choices?.[0]?.message?.content;
+    const parsed: unknown = JSON.parse(typeof text === 'string' ? text : '');
+    if (!parsed || typeof parsed !== 'object') throw new Error('Invalid response shape');
+    const data = parsed as Record<string, unknown>;
+    const nutritionValue = (value: unknown) => {
+      const number = Number(value);
+      if (!Number.isFinite(number) || number < 0 || number > 100_000) throw new Error('Invalid nutrition value');
+      return Math.round(number);
+    };
+    if (!Array.isArray(data.foods) || !['calories', 'protein', 'carbs', 'fats'].every(key => key in data)) throw new Error('Missing nutrition fields');
+    return NextResponse.json({
+      foods: data.foods.filter((food): food is string => typeof food === 'string').map(food => food.slice(0, 80)).slice(0, 10),
+      calories: nutritionValue(data.calories), protein: nutritionValue(data.protein),
+      carbs: nutritionValue(data.carbs), fats: nutritionValue(data.fats),
+      disclaimer: 'Nutrition estimates are approximate and are not medical advice.',
+    });
+  } catch {
+    return jsonError('We could not read a reliable estimate. Try again or enter nutrition manually.', 502);
   }
 }

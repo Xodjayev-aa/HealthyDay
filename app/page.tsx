@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
+import { escapeICSText, sleepSchedule, sumNutrition } from '@/lib/calculations';
 import {
   Activity, ArrowDownRight, ArrowRight, Bell, CalendarDays, Check, CheckCircle2,
   CircleHelp, Cloud, Coffee, Download, Droplets, FileUp, Flame, GlassWater, Heart, Leaf, Moon, MoreHorizontal,
@@ -72,7 +73,8 @@ export default function Home() {
   const [prep, setPrep] = useState(45);
   const [reminders, setReminders] = useState(initialReminders);
   const [mealLog, setMealLog] = useState(initialMealLog);
-  const [notifications, setNotifications] = useState(false);
+  const [notifications, setNotifications] = useState(() => typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted');
+  const [cloudLoadedFor, setCloudLoadedFor] = useState<string | null>(null);
   const [photo, setPhoto] = useState('');
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [mealName, setMealName] = useState('');
@@ -87,11 +89,10 @@ export default function Home() {
   const upcoming = useMemo(() => reminders.filter(r => !r.done).sort((a,b) => a.time.localeCompare(b.time))[0], [reminders]);
   const completed = reminders.filter(r => r.done).length;
   const progress = Math.min(100, Math.round(water / 2000 * 100));
-  const wake = toMinutes(firstEvent) - prep;
-  const bedtimeMinutes = (sleep: number) => ((wake - sleep) % 1440 + 1440) % 1440;
+  const schedule = sleepSchedule(firstEvent, prep);
+  const bedtimeMinutes = (sleep: number) => sleepSchedule(firstEvent, prep, sleep).bedtime;
   const bedtime = (sleep: number) => fmtTime(Math.floor(bedtimeMinutes(sleep) / 60), bedtimeMinutes(sleep) % 60);
-  const caffeineMinutes = ((wake - 450 - 480) % 1440 + 1440) % 1440;
-  const caffeine = fmtTime(Math.floor(caffeineMinutes / 60), caffeineMinutes % 60);
+  const caffeine = fmtTime(Math.floor(schedule.caffeine / 60), schedule.caffeine % 60);
   const diagnosticData: PatientSnapshot = patientSnapshot ?? {
     schemaVersion: 1,
     capturedLocalTime: currentLocalTime,
@@ -107,7 +108,7 @@ export default function Home() {
   const takenPills = pillReminders.filter(item => item.done).length;
   const missedPills = pillReminders.filter(item => !item.done && toMinutes(item.time) <= reviewMinute).length;
   const upcomingPills = pillReminders.length - takenPills - missedPills;
-  const mealTotals = diagnosticData.meals.reduce((totals, item) => ({ calories: totals.calories + item.calories, protein: totals.protein + item.protein, carbs: totals.carbs + item.carbs, fats: totals.fats + item.fats }), { calories: 0, protein: 0, carbs: 0, fats: 0 });
+  const mealTotals = sumNutrition(diagnosticData.meals);
   const lateMeals = diagnosticData.meals.filter(item => toMinutes(item.time) >= 22 * 60 || toMinutes(item.time) < 5 * 60);
   const bedtimeOffset = diagnosticData.sleep.actualBedtime ? (toMinutes(diagnosticData.sleep.actualBedtime) - toMinutes(diagnosticData.sleep.bedtime75) + 2160) % 1440 - 720 : null;
   const bedtimeDelta = bedtimeOffset === null ? null : Math.abs(bedtimeOffset);
@@ -149,7 +150,26 @@ export default function Home() {
   useEffect(() => {
     const client = supabase;
     const userId = authUser?.id;
-    if (!client || !userId || !localStateLoaded) return;
+    if (!client || !localStateLoaded) return;
+    if (!userId) { setCloudLoadedFor(null); return; }
+    let active = true;
+    setCloudLoadedFor(null);
+    client.from('healthyday_state').select('water_ml, reminders, first_event').eq('id', userId).maybeSingle().then(({ data, error }) => {
+      if (!active) return;
+      if (error) console.error('HealthyDay account restore failed:', error.message);
+      if (data) {
+        if (typeof data.water_ml === 'number') setWater(data.water_ml);
+        if (Array.isArray(data.reminders)) setReminders(data.reminders as Reminder[]);
+        if (typeof data.first_event === 'string') setFirstEvent(data.first_event);
+      }
+      setCloudLoadedFor(userId);
+    });
+    return () => { active = false; };
+  }, [authUser?.id, localStateLoaded]);
+  useEffect(() => {
+    const client = supabase;
+    const userId = authUser?.id;
+    if (!client || !userId || !localStateLoaded || cloudLoadedFor !== userId) return;
     const timer = window.setTimeout(async () => {
       const { error } = await client.from('healthyday_state').upsert({
         id: userId,
@@ -161,7 +181,7 @@ export default function Home() {
       if (error) console.error('HealthyDay account sync failed:', error.message);
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [authUser?.id, localStateLoaded, water, reminders, firstEvent]);
+  }, [authUser?.id, localStateLoaded, cloudLoadedFor, water, reminders, firstEvent]);
   useEffect(() => {
     const updateClientClock = () => {
       const now = new Date();
@@ -217,8 +237,8 @@ export default function Home() {
   };
   const handlePhoto = (file?: File) => {
     if (!file) return;
-    if (!file.type.startsWith('image/')) { notify('Choose an image to continue'); return; }
-    if (file.size > 6 * 1024 * 1024) { notify('Choose an image smaller than 6 MB'); return; }
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) { notify('Choose a JPG, PNG, WEBP or GIF image'); return; }
+    if (file.size > 4 * 1024 * 1024) { notify('Choose an image smaller than 4 MB'); return; }
     setPhoto(URL.createObjectURL(file)); setPhotoFile(file); setMeal(null); setMealError('');
   };
   const analyzeMeal = async () => {
@@ -332,7 +352,7 @@ export default function Home() {
       const [h,m] = r.time.split(':').map(Number); const start = new Date(); start.setHours(h,m,0,0);
       const end = new Date(start.getTime() + 15 * 60000);
       const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-      return `BEGIN:VEVENT\nUID:${r.id}@healthyday.app\nDTSTAMP:${stamp(new Date())}\nDTSTART:${stamp(start)}\nDTEND:${stamp(end)}\nSUMMARY:${r.title}\nDESCRIPTION:${r.detail} · HealthyDay\nBEGIN:VALARM\nTRIGGER:-PT0M\nACTION:DISPLAY\nDESCRIPTION:${r.title}\nEND:VALARM\nEND:VEVENT`;
+      return `BEGIN:VEVENT\nUID:${r.id}@healthyday.app\nDTSTAMP:${stamp(new Date())}\nDTSTART:${stamp(start)}\nDTEND:${stamp(end)}\nSUMMARY:${escapeICSText(r.title)}\nDESCRIPTION:${escapeICSText(`${r.detail} · HealthyDay`)}\nBEGIN:VALARM\nTRIGGER:-PT0M\nACTION:DISPLAY\nDESCRIPTION:${escapeICSText(r.title)}\nEND:VALARM\nEND:VEVENT`;
     }).join('\n');
     const blob = new Blob([`BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//HealthyDay//Daily planner//EN\nCALSCALE:GREGORIAN\n${events}\nEND:VCALENDAR`], { type: 'text/calendar;charset=utf-8' });
     const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'healthyday-reminders.ics'; link.click(); URL.revokeObjectURL(link.href); notify('Your calendar file is ready');
@@ -369,7 +389,7 @@ export default function Home() {
       <div className="section-heading"><div><div className="eyebrow">YOUR WELLNESS, AT A GLANCE</div><h2>Today’s overview</h2></div><button className="text-link" onClick={() => setWatchMode(true)}>Glance mode <ArrowRight size={14}/></button></div>
       <div className="stats-grid"><article className="stat-card water-stat"><div className="stat-top"><IconBox><Droplets size={17}/></IconBox><span className="stat-trend"><ArrowDownRight size={13}/> daily goal</span></div><div className="stat-number">{formatNumber(water)}<span> ml</span></div><div className="stat-label">Water so far <span>· 2,000 ml goal</span></div><div className="progress-track"><span style={{ width: `${progress}%` }}/></div><div className="stat-bottom"><span>{progress}% of your daily goal</span><button className="add-water" onClick={() => addWater(250)}><Plus size={15}/> 250 ml</button></div></article>
       <article className="stat-card sleep-stat" id="sleep"><div className="stat-top"><IconBox tone="lavender"><Moon size={17}/></IconBox><span className="soft-tag">TONIGHT’S PLAN</span></div><div className="sleep-times"><div><b>{bedtime(450)}</b><span>7.5 hours</span></div><div className="sleep-divider"/><div><b>{bedtime(540)}</b><span>9 hours</span></div></div><div className="stat-label">Suggested bedtime <span>· 90-min cycles</span></div><button className="planner-link" onClick={() => document.getElementById('sleep-form')?.scrollIntoView({ behavior: 'smooth' })}>Tune your sleep plan <ArrowRight size={13}/></button></article>
-      <article className="stat-card meal-stat" id="nutrition"><div className="stat-top"><IconBox tone="peach"><Flame size={17}/></IconBox><span className="soft-tag">DAILY SNAPSHOT</span></div><div className="stat-number">{meal?.calories || 1_240}<span> kcal</span></div><div className="stat-label">Nourishment so far <span>· a gentle guide</span></div><div className="macro-row"><span><i className="macro-dot protein"/> Protein <b>{meal?.protein || 42}g</b></span><span><i className="macro-dot carbs"/> Carbs <b>{meal?.carbs || 126}g</b></span><span><i className="macro-dot fats"/> Fats <b>{meal?.fats || 38}g</b></span></div></article></div>
+      <article className="stat-card meal-stat" id="nutrition"><div className="stat-top"><IconBox tone="peach"><Flame size={17}/></IconBox><span className="soft-tag">DAILY SNAPSHOT</span></div><div className="stat-number">{mealTotals.calories || 1_240}<span> kcal</span></div><div className="stat-label">Nourishment so far <span>· a gentle guide</span></div><div className="macro-row"><span><i className="macro-dot protein"/> Protein <b>{mealTotals.protein || 56}g</b></span><span><i className="macro-dot carbs"/> Carbs <b>{mealTotals.carbs || 126}g</b></span><span><i className="macro-dot fats"/> Fats <b>{mealTotals.fats || 38}g</b></span></div></article></div>
       <div className="lower-grid"><section className="panel timeline-panel" id="schedule"><div className="panel-head"><div><div className="eyebrow">A GENTLE NUDGE</div><h2>Your timeline</h2></div><button className="panel-icon" aria-label="Timeline options"><MoreHorizontal size={20}/></button></div><div className="timeline-meta"><span><span className="green-dot"/> {completed} of {reminders.length} done</span><button onClick={enableNotifications}><Bell size={13}/> {notifications ? 'Alerts on' : 'Turn on alerts'}</button></div><div className="timeline-list">{reminders.map((item, index) => <div className={`timeline-row ${item.done ? 'is-done' : ''}`} key={item.id}><span className="timeline-time">{fmtTime(...item.time.split(':').map(Number) as [number, number])}</span><span className={`timeline-rail ${index === reminders.length - 1 ? 'last' : ''}`}><span className={`timeline-icon ${item.kind}`}>{item.kind === 'water' ? <GlassWater size={15}/> : item.kind === 'meal' ? <Leaf size={15}/> : <Pill size={15}/>}</span></span><div className="timeline-copy"><b>{item.title}</b><span>{item.detail}</span></div><button onClick={() => toggleReminder(item.id)} className={`check-button ${item.done ? 'checked' : ''}`} aria-label={item.done ? `Mark ${item.title} not done` : `Mark ${item.title} done`}>{item.done && <Check size={13}/>}</button></div>)}</div><button className="add-reminder" onClick={() => { const id = `reminder-${Date.now()}`; setReminders(items => [...items, { id, time: '16:00', title: 'A moment for you', detail: 'Take a breath and reset', kind: 'water', done: false }]); notify('A gentle reminder was added'); }}><Plus size={15}/> Add a gentle reminder</button></section>
       <div className="side-column"><section className="panel sleep-planner"><div className="panel-head"><div><div className="eyebrow">REVERSE PLAN</div><h2>Sleep, backwards.</h2></div><IconBox tone="lavender"><Moon size={17}/></IconBox></div><p className="panel-description">Start with tomorrow morning. We’ll find your wind-down time.</p><div className="input-grid" id="sleep-form"><label>First event tomorrow<input type="time" value={firstEvent} onChange={e => setFirstEvent(e.target.value)}/></label><label>Prep & commute <span className="minute-input"><input type="number" min="0" max="240" value={prep} onChange={e => setPrep(Math.max(0, Number(e.target.value)))}/><small>min</small></span></label></div><div className="planner-results"><div><span><Moon size={14}/> 7.5 hours</span><b>{bedtime(450)}</b></div><div><span><Moon size={14}/> 9 hours</span><b>{bedtime(540)}</b></div></div><div className="caffeine-note"><Coffee size={15}/><span>Last coffee by <b>{caffeine}</b> for a calmer night</span></div></section>
       <section className="panel meal-panel"><div className="panel-head"><div><div className="eyebrow">CURIOUS ABOUT YOUR PLATE?</div><h2>Meal snapshot</h2></div><IconBox tone="peach"><Flame size={17}/></IconBox></div><p className="panel-description">A photo or a few words. Get a simple nutrition estimate.</p>{!meal ? <><div className={`upload-box ${photo ? 'has-photo' : ''}`} onClick={() => fileRef.current?.click()} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); handlePhoto(e.dataTransfer.files[0]); }} role="button" tabIndex={0} onKeyDown={e => e.key === 'Enter' && fileRef.current?.click()}>{photo ? <><img src={photo} alt="Meal selected for analysis"/><button className="remove-photo" onClick={e => { e.stopPropagation(); setPhoto(''); setPhotoFile(null); if (fileRef.current) fileRef.current.value = ''; }} aria-label="Remove photo"><X size={13}/></button></> : <><span className="upload-icon"><Upload size={17}/></span><b>Drop a photo or <u>browse</u></b><small>JPG, PNG or HEIC · from your camera, too</small></>}</div><input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={e => handlePhoto(e.target.files?.[0])}/><div className="meal-or"><span/> OR <span/></div><div className="meal-name-row"><input placeholder="Try “avocado toast”" value={mealName} onChange={e => setMealName(e.target.value)} onKeyDown={e => e.key === 'Enter' && analyzeMeal()}/><button className="analyze-button" onClick={analyzeMeal} disabled={mealBusy}>{mealBusy ? <span className="spinner"/> : <ArrowRight size={17}/>}</button></div>{mealError && <p className="meal-error">{mealError}</p>}<button className="manual-link" onClick={() => setShowManual(!showManual)}>Enter nutrition manually <ArrowRight size={12}/></button>{showManual && <div className="manual-form"><label>Meal / foods<input value={manual.foods} onChange={e => setManual({...manual, foods: e.target.value})}/></label><div>{(['calories','protein','carbs','fats'] as const).map((key) => <label key={key}>{key}<input type="number" value={manual[key]} onChange={e => setManual({...manual, [key]: e.target.value})}/></label>)}</div><button onClick={saveManual}>Save estimate</button></div>}</> : <div className="meal-result"><div className="meal-result-top"><span className="result-check"><Check size={14}/></span><button className="reset-meal" onClick={() => { setMeal(null); setMealName(''); setPhoto(''); setPhotoFile(null); }}>Add another</button></div><h3>{meal.foods.join(', ') || 'Meal estimate'}</h3><div className="result-calories">{meal.calories}<span> kcal estimated</span></div><div className="result-macros"><span>Protein <b>{meal.protein}g</b></span><span>Carbs <b>{meal.carbs}g</b></span><span>Fats <b>{meal.fats}g</b></span></div><small>Estimates are a helpful guide, not medical advice.</small></div>}</section></div></div>
