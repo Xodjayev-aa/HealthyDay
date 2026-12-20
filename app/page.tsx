@@ -257,14 +257,35 @@ export default function Home() {
     const timers: number[] = [];
     reminders.filter(item => !item.done).forEach(item => {
       const [hours, minutes] = item.time.split(':').map(Number);
-      const due = new Date(); due.setHours(hours, minutes, 0, 0);
+      const due = new Date();
+      due.setHours(hours, minutes, 0, 0);
       const delay = due.getTime() - Date.now();
       if (delay > 0 && delay < 24 * 60 * 60 * 1000) {
-        timers.push(window.setTimeout(() => new Notification(item.title, { body: item.detail, tag: item.id }), delay));
+        timers.push(window.setTimeout(async () => {
+          const body = item.detail || 'It is time for your scheduled activity.';
+          const tag = `${item.id}-${localDayKey()}`;
+          try {
+            const registration = await navigator.serviceWorker?.getRegistration('/');
+            if (registration?.showNotification) {
+              await registration.showNotification(item.title, {
+                body,
+                tag,
+                icon: '/icons/healthyday-192.png',
+                badge: '/icons/healthyday-192.png',
+                vibrate: [250, 120, 250],
+              } as NotificationOptions);
+            } else {
+              new Notification(item.title, { body, tag });
+            }
+          } catch (error) {
+            console.warn('HealthyDay could not display a scheduled reminder:', error);
+          }
+          if ('vibrate' in navigator) navigator.vibrate([250, 120, 250]);
+        }, delay));
       }
     });
     return () => timers.forEach(window.clearTimeout);
-  }, [reminders, notifications]);
+  }, [reminders, notifications, activeDayKey]);
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 2800); };
   const addWater = (amount: number) => { setWater(v => Math.min(4000, v + amount)); notify(`Added ${amount} ml of water`); };
   const toggleReminder = (id: string) => setReminders(items => items.map(item => item.id === id ? { ...item, done: !item.done } : item));
