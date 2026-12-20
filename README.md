@@ -15,7 +15,7 @@ Open [http://localhost:3000](http://localhost:3000). Guest mode works immediatel
 ## Features
 
 - **Reverse sleep planner:** enter tomorrow's first event and preparation/commute time; bedtime suggestions count back 7.5 and 9 hours (five or six 90-minute cycles) and a caffeine cutoff eight hours before the 7.5-hour bedtime suggestion.
-- **Daily timeline:** pre-loaded meal, water, and supplement reminders with one-tap completion, a 2,000 ml water goal, quick-add water, and browser notification permission.
+- **Daily timeline:** recurring meal, water, and supplement reminders plus custom classes, meetings, tasks, and personal events. Daily completion resets at the device's local calendar date; recent local daily nutrition/hydration summaries are retained for up to 90 days. Browser notifications can vibrate on supported devices.
 - **Meal snapshot:** analyze a meal description or photo using Groq Vision, or enter calories and macros manually. AI results are estimates, not medical advice.
 - **Watch Glance Mode:** a compact view of the next reminder and hydration progress.
 - **Calendar export:** downloads a standard `.ics` file containing the day's reminders and display alarms, which can be imported into a calendar/watch ecosystem.
@@ -43,7 +43,7 @@ NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your_anon_key
 ```
 
-Create a table for the guest snapshot (run in Supabase SQL editor):
+Create a table for the guest snapshot (run in Supabase SQL editor). Existing installations must also add the local-day column with the migration below:
 
 ```sql
 create table public.healthyday_state (
@@ -55,6 +55,7 @@ create table public.healthyday_state (
 );
 -- If you created the table before Google sign-in was added:
 alter table public.healthyday_state add column if not exists first_event text not null default '08:00';
+alter table public.healthyday_state add column if not exists day_key text not null default '';
 
 alter table public.healthyday_state enable row level security;
 create policy "Guest can save demo snapshot" on public.healthyday_state
