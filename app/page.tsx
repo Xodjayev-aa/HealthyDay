@@ -442,13 +442,30 @@ export default function Home() {
   };
   const downloadCalendar = () => {
     // Floating DTSTART/DTEND preserve the user's local wall-clock time on import.
-    const localStamp = (d: Date) => \`${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}00\`;
+    const localStamp = (d: Date) => String(d.getFullYear()) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + 'T' + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0') + '00';
     const utcStamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    const lineBreak = '\r\n';
     const events = reminders.map(r => {
-      const [h,m] = r.time.split(':').map(Number); const start = new Date(); start.setHours(h,m,0,0);
+      const [h, m] = r.time.split(':').map(Number);
+      const start = new Date();
+      start.setHours(h, m, 0, 0);
       const end = new Date(start.getTime() + 15 * 60000);
-      return \`BEGIN:VEVENT\nUID:${r.id}@healthyday.app\nDTSTAMP:${utcStamp(new Date())}\nDTSTART:${localStamp(start)}\nDTEND:${localStamp(end)}\nSUMMARY:${escapeICSText(r.title)}\nDESCRIPTION:${escapeICSText(\`${r.detail} · HealthyDay\`)}\nBEGIN:VALARM\nTRIGGER:-PT0M\nACTION:DISPLAY\nDESCRIPTION:${escapeICSText(r.title)}\nEND:VALARM\nEND:VEVENT\`;
-    }).join('\n');
+      return [
+        'BEGIN:VEVENT',
+        'UID:' + r.id + '@healthyday.app',
+        'DTSTAMP:' + utcStamp(new Date()),
+        'DTSTART:' + localStamp(start),
+        'DTEND:' + localStamp(end),
+        'SUMMARY:' + escapeICSText(r.title),
+        'DESCRIPTION:' + escapeICSText(r.detail + ' · HealthyDay'),
+        'BEGIN:VALARM',
+        'TRIGGER:-PT0M',
+        'ACTION:DISPLAY',
+        'DESCRIPTION:' + escapeICSText(r.title),
+        'END:VALARM',
+        'END:VEVENT',
+      ].join(lineBreak);
+    }).join(lineBreak);
     const blob = new Blob([`BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//HealthyDay//Daily planner//EN\nCALSCALE:GREGORIAN\n${events}\nEND:VCALENDAR`], { type: 'text/calendar;charset=utf-8' });
     const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'healthyday-reminders.ics'; link.click(); URL.revokeObjectURL(link.href); notify('Your calendar file is ready');
   };
