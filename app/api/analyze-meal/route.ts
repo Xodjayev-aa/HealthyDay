@@ -20,8 +20,8 @@ export async function POST(request: NextRequest) {
     const promptText = `Estimate the nutrition in this meal${mealName ? `, described as: ${mealName}` : ''}. Return only a valid JSON object with this exact shape: {"foods":["food item"],"calories": number, "protein": number, "carbs": number, "fats": number}. Use plausible approximate whole-number values for the visible/mentioned serving. Do not include markdown or extra keys.`;
 
     const model = image
-      ? 'meta-llama/llama-4-maverick-17b-128e-instruct'
-      : 'llama-3.3-70b-versatile';
+      ? 'qwen/qwen3.8-27b'
+      : 'openai/gpt-oss-120b';
 
     const messages = image
       ? [{
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
         }]
       : [{ role: 'user', content: promptText }];
 
-    const groq = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    const groq = await fetch('https://groq.com', {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
