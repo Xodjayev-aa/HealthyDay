@@ -237,7 +237,7 @@ export default function Home() {
   };
   const handlePhoto = (file?: File) => {
     if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) { notify('Choose a JPG, PNG, WEBP or GIF image'); return; }
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) { notify('Choose a JPG, PNG or WEBP image'); return; }
     if (file.size > 4 * 1024 * 1024) { notify('Choose an image smaller than 4 MB'); return; }
     setPhoto(URL.createObjectURL(file)); setPhotoFile(file); setMeal(null); setMealError('');
   };

@@ -1,26 +1,36 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isSupportedMealImage } from '@/lib/meal-input';
 
 export const runtime = 'nodejs';
 
 const jsonError = (error: string, status: number) => NextResponse.json({ error }, { status });
+const MAX_REQUEST_BYTES = 6_000_000;
+const MAX_MEAL_NAME_LENGTH = 300;
 
 export async function POST(request: NextRequest) {
-  let body: Record<string, unknown>;
+  const contentLength = Number(request.headers.get('content-length'));
+  if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BYTES) return jsonError('Request is too large.', 413);
+
+  let body: unknown;
   try {
-    body = await request.json();
+    const rawBody = await request.text();
+    if (Buffer.byteLength(rawBody, 'utf8') > MAX_REQUEST_BYTES) return jsonError('Request is too large.', 413);
+    body = JSON.parse(rawBody);
   } catch {
     return jsonError('Request must contain valid JSON. You can still enter nutrition manually.', 400);
   }
-  const mealName = typeof body.mealName === 'string' ? body.mealName.trim().slice(0, 300) : '';
-  const image = typeof body.image === 'string' ? body.image : '';
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return jsonError('Invalid request format.', 400);
+  const input = body as Record<string, unknown>;
+  const mealName = typeof input.mealName === 'string' ? input.mealName.trim().slice(0, MAX_MEAL_NAME_LENGTH) : '';
+  const image = typeof input.image === 'string' ? input.image : '';
   if (!mealName && !image) return jsonError('Add a meal name or photo to continue.', 400);
-  if (image && (!/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(image) || image.length > 5_600_000)) {
-    return jsonError('Use a valid JPG, PNG, WEBP or GIF image no larger than 4 MB. You can also enter nutrition manually.', 400);
+  if (image && !isSupportedMealImage(image)) {
+    return jsonError('Please upload a valid JPG, PNG or WEBP image no larger than 4 MB. You can also enter nutrition manually.', 400);
   }
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) return jsonError('AI estimates are not configured yet. Add a meal below, or enter a manual estimate.', 503);
 
-  const promptText = `Estimate the nutrition in this meal${mealName ? `, described as: ${mealName}` : ''}. Return only a valid JSON object with this exact shape: {"foods":["food item"],"calories": number, "protein": number, "carbs": number, "fats": number}. Use plausible approximate whole-number values for the visible/mentioned serving. Do not include markdown or extra keys.`;
+  const promptText = `You estimate meal nutrition from the user's description${image ? ' and photo' : ''}. ${mealName ? `Description: ${mealName}.` : ''} Identify only reasonably supported foods; do not invent ingredients. Estimate a typical realistic serving and total calories, protein, carbohydrates, and fats as whole numbers. A photo cannot establish exact weights, so do not claim precision. Return only JSON with this shape: {"foods":["food item"],"calories": number, "protein": number, "carbs": number, "fats": number}. No markdown or extra keys.`;
   const model = image ? 'qwen/qwen3.8-27b' : 'openai/gpt-oss-120b';
   const messages = image
     ? [{ role: 'user', content: [{ type: 'text', text: promptText }, { type: 'image_url', image_url: { url: image } }] }]
@@ -53,13 +63,13 @@ export async function POST(request: NextRequest) {
     if (!parsed || typeof parsed !== 'object') throw new Error('Invalid response shape');
     const data = parsed as Record<string, unknown>;
     const nutritionValue = (value: unknown) => {
-      const number = Number(value);
-      if (!Number.isFinite(number) || number < 0 || number > 100_000) throw new Error('Invalid nutrition value');
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100_000) throw new Error('Invalid nutrition value');
+      const number = value;
       return Math.round(number);
     };
-    if (!Array.isArray(data.foods) || !['calories', 'protein', 'carbs', 'fats'].every(key => key in data)) throw new Error('Missing nutrition fields');
+    if (!Array.isArray(data.foods) || !data.foods.some(food => typeof food === 'string' && food.trim()) || !['calories', 'protein', 'carbs', 'fats'].every(key => key in data)) throw new Error('Missing nutrition fields');
     return NextResponse.json({
-      foods: data.foods.filter((food): food is string => typeof food === 'string').map(food => food.slice(0, 80)).slice(0, 10),
+      foods: data.foods.filter((food): food is string => typeof food === 'string' && food.trim().length > 0).map(food => food.trim().slice(0, 80)).slice(0, 10),
       calories: nutritionValue(data.calories), protein: nutritionValue(data.protein),
       carbs: nutritionValue(data.carbs), fats: nutritionValue(data.fats),
       disclaimer: 'Nutrition estimates are approximate and are not medical advice.',
