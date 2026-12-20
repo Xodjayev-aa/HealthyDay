@@ -128,8 +128,9 @@ export default function Home() {
           if (typeof data.actualBedtime === 'string') setActualBedtime(data.actualBedtime);
         } else if (data.dayKey && (typeof data.water === 'number' || Array.isArray(data.mealLog))) {
           const history = JSON.parse(localStorage.getItem('healthyday-history-v1') || '[]');
-          history.push({ dayKey: data.dayKey, water: Number(data.water) || 0, meals: Array.isArray(data.mealLog) ? data.mealLog : [] });
-          localStorage.setItem('healthyday-history-v1', JSON.stringify(history.slice(-90)));
+          const uniqueHistory = history.filter((entry: { dayKey?: string }) => entry?.dayKey !== data.dayKey);
+          uniqueHistory.push({ dayKey: data.dayKey, water: Number(data.water) || 0, meals: Array.isArray(data.mealLog) ? data.mealLog : [] });
+          localStorage.setItem('healthyday-history-v1', JSON.stringify(uniqueHistory.slice(-90)));
         }
         if (Array.isArray(data.reminders)) setReminders(data.reminders.map((item: Reminder) => ({ ...item, done: sameDay ? Boolean(item.done) : false })));
         if (typeof data.firstEvent === 'string') setFirstEvent(data.firstEvent);
@@ -150,8 +151,9 @@ export default function Home() {
       if (activeDayKey && today !== activeDayKey) {
         try {
           const history = JSON.parse(localStorage.getItem('healthyday-history-v1') || '[]');
-          history.push({ dayKey: activeDayKey, water, meals: mealLog });
-          localStorage.setItem('healthyday-history-v1', JSON.stringify(history.slice(-90)));
+          const uniqueHistory = history.filter((entry: { dayKey?: string }) => entry?.dayKey !== activeDayKey);
+          uniqueHistory.push({ dayKey: activeDayKey, water, meals: mealLog });
+          localStorage.setItem('healthyday-history-v1', JSON.stringify(uniqueHistory.slice(-90)));
         } catch { /* history is best-effort */ }
         setActiveDayKey(today);
         setWater(0);
@@ -197,10 +199,20 @@ export default function Home() {
       if (error) console.error('HealthyDay account restore failed:', error.message);
       if (data) {
         const today = localDayKey();
-        const sameDay = data.day_key === today;
+        const hasSavedDay = typeof data.day_key === 'string' && data.day_key.length > 0;
+        const sameDay = hasSavedDay && data.day_key === today;
         setActiveDayKey(today);
-        setWater(sameDay && typeof data.water_ml === 'number' ? data.water_ml : 0);
-        if (Array.isArray(data.reminders)) setReminders((data.reminders as Reminder[]).map(item => ({ ...item, done: sameDay ? Boolean(item.done) : false })));
+        // Older rows receive an empty day_key from the migration. Keep this
+        // browser's already-loaded state rather than overwriting it with zeroes.
+        if (hasSavedDay) {
+          setWater(sameDay && typeof data.water_ml === 'number' ? data.water_ml : 0);
+          if (Array.isArray(data.reminders)) {
+            setReminders((data.reminders as Reminder[]).map(item => ({
+              ...item,
+              done: sameDay ? Boolean(item.done) : false,
+            })));
+          }
+        }
         if (typeof data.first_event === 'string') setFirstEvent(data.first_event);
       }
       setCloudLoadedFor(userId);
