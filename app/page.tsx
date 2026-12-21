@@ -334,7 +334,7 @@ export default function Home() {
         tag: 'healthyday-notification-test',
       };
       const registration = 'serviceWorker' in navigator
-        ? await navigator.serviceWorker.ready.catch(() => null)
+        ? await navigator.serviceWorker.getRegistration('/')
         : null;
       if (registration?.showNotification) {
         await registration.showNotification('HealthyDay notifications are on', options);
