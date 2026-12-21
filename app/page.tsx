@@ -63,7 +63,7 @@ export default function Home() {
   const [prep, setPrep] = useState(45);
   const [reminders, setReminders] = useState(initialReminders);
   const [mealLog, setMealLog] = useState<MealLogItem[]>([]);
-  const [notifications, setNotifications] = useState(() => typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted');
+  const [notifications, setNotifications] = useState(false);
   const [cloudLoadedFor, setCloudLoadedFor] = useState<string | null>(null);
   const [photo, setPhoto] = useState('');
   const [photoFile, setPhotoFile] = useState<File | null>(null);
@@ -240,6 +240,7 @@ export default function Home() {
   useEffect(() => {
     const standalone = window.matchMedia('(display-mode: standalone)').matches || Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
     setAppInstalled(standalone);
+    setNotifications('Notification' in window && Notification.permission === 'granted');
     const onBeforeInstall = (event: Event) => {
       event.preventDefault();
       setDeferredInstallPrompt(event as InstallPromptEvent);
@@ -306,13 +307,45 @@ export default function Home() {
     notify('Added to your daily schedule');
   };
   const enableNotifications = async () => {
-    if (!('Notification' in window)) { notify('Notifications are not supported in this browser'); return; }
-    const permission = await Notification.requestPermission();
-    setNotifications(permission === 'granted');
-    if (permission === 'granted') {
-      new Notification('HealthyDay reminders are on', { body: 'We’ll keep your daily rhythm in view.' });
-      notify('Gentle reminders are on');
-    } else notify('Notifications were not enabled');
+    if (!('Notification' in window)) {
+      notify('This browser does not support web notifications');
+      return;
+    }
+    if (!window.isSecureContext) {
+      notify('Notifications need a secure HTTPS connection');
+      return;
+    }
+    try {
+      const permission = Notification.permission === 'default'
+        ? await Notification.requestPermission()
+        : Notification.permission;
+      const enabled = permission === 'granted';
+      setNotifications(enabled);
+      if (!enabled) {
+        notify(permission === 'denied'
+          ? 'Notifications are blocked. Allow them in your browser site settings.'
+          : 'Notifications were not enabled');
+        return;
+      }
+      const options: NotificationOptions = {
+        body: 'Your daily reminders are ready on this device.',
+        icon: '/icons/healthyday-192.png',
+        badge: '/icons/healthyday-192.png',
+        tag: 'healthyday-notification-test',
+      };
+      const registration = 'serviceWorker' in navigator
+        ? await navigator.serviceWorker.ready.catch(() => null)
+        : null;
+      if (registration?.showNotification) {
+        await registration.showNotification('HealthyDay notifications are on', options);
+      } else {
+        new Notification('HealthyDay notifications are on', options);
+      }
+      notify('Notifications enabled on this device');
+    } catch (error) {
+      console.warn('HealthyDay notification setup failed:', error);
+      notify('Could not enable notifications. Check browser permissions.');
+    }
   };
   const handlePhoto = (file?: File) => {
     if (!file) return;
@@ -469,7 +502,7 @@ export default function Home() {
 
   return <main className={`app-shell ${dark ? 'dark' : ''}`}>
     <aside className="sidebar"><a className="brand" href="#top"><span className="brand-mark"><Heart size={20} fill="currentColor"/></span><span>healthyday<span className="brand-period">.</span></span></a><div className="nav-caption">YOUR SPACE</div><a className={`nav-item ${!doctorMode ? 'active' : ''}`} href="#today"><Sunrise size={17}/> Today {!doctorMode && <span className="nav-dot"/>}</a><a className="nav-item" href="#sleep"><Moon size={17}/> Sleep planner</a><a className="nav-item" href="#nutrition"><Leaf size={17}/> Nutrition</a><a className="nav-item" href="#schedule"><CalendarDays size={17}/> Schedule</a><button className={`nav-item doctor-nav ${doctorMode ? 'active' : ''}`} onClick={() => setDoctorMode(!doctorMode)} title="Toggle Doctor View"><Stethoscope size={17}/> Doctor View</button><div className="sidebar-bottom"><div className="support-card"><span className="support-spark"><Zap size={15}/></span><b>A little better,<br/>every day.</b><p>Small steps make a healthy rhythm.</p><a href="#sleep">Explore your plan <ArrowRight size={13}/></a></div><button className="profile" onClick={authUser ? signOut : signInWithGoogle} title={authUser ? 'Sign out of your Google account' : 'Sign in with Google'}><span className="avatar">{authUser ? accountInitial : 'G'}</span><span><b>{authUser ? authDisplayName : 'Guest profile'}</b><small>{authUser ? authEmail : 'Saved on this device'}</small></span>{authUser ? <X size={16}/> : <MoreHorizontal size={19}/>}</button></div></aside>
-    <section className="main-area" id="top"><header className="topbar"><div className="breadcrumbs">Your space <span>/</span> <b>{doctorMode ? 'Doctor view' : 'Today'}</b></div><div className="top-actions"><span className={`day-badge account-badge ${authUser ? 'has-account' : 'guest-account'}`} title={authUser ? `${authDisplayName} · ${authEmail}` : 'Guest mode'}><span className="green-dot"/> {authUser ? authDisplayName : 'Guest mode'}</span><button className={`google-auth-button ${authUser ? 'signed-in' : ''}`} onClick={authUser ? signOut : signInWithGoogle} disabled={authBusy} aria-label={authUser ? `Sign out ${authEmail || authDisplayName}` : 'Sign in with Google'}><span className="google-mark">{authUser ? accountInitial : 'G'}</span><span className="auth-button-label">{authBusy ? 'Connecting…' : authUser ? 'Sign out' : 'Sign in with Google'}</span><span className="auth-button-mobile">{authBusy ? '…' : authUser ? 'Sign out' : 'Google'}</span></button><button className="install-app-button" onClick={installApp} aria-label="Install HealthyDay app" title={appInstalled ? 'Install or open HealthyDay' : 'Install HealthyDay'}><Download size={15}/><span>Install App</span></button><button className="top-icon" onClick={enableNotifications} title="Enable notifications" aria-label="Enable notifications"><Bell size={17}/>{notifications && <i/>}</button><button className="theme-toggle" onClick={() => setDark(!dark)} aria-label="Toggle dark mode">{dark ? <Sun size={16}/> : <Moon size={16}/>}</button></div></header>
+    <section className="main-area" id="top"><header className="topbar"><div className="breadcrumbs">Your space <span>/</span> <b>{doctorMode ? 'Doctor view' : 'Today'}</b></div><div className="top-actions"><span className={`day-badge account-badge ${authUser ? 'has-account' : 'guest-account'}`} title={authUser ? `${authDisplayName} · ${authEmail}` : 'Guest mode'}><span className="green-dot"/> {authUser ? authDisplayName : 'Guest mode'}</span><button className={`google-auth-button ${authUser ? 'signed-in' : ''}`} onClick={authUser ? signOut : signInWithGoogle} disabled={authBusy} aria-label={authUser ? `Sign out ${authEmail || authDisplayName}` : 'Sign in with Google'}><span className="google-mark">{authUser ? accountInitial : 'G'}</span><span className="auth-button-label">{authBusy ? 'Connecting…' : authUser ? 'Sign out' : 'Sign in with Google'}</span><span className="auth-button-mobile">{authBusy ? '…' : authUser ? 'Sign out' : 'Google'}</span></button><button className="install-app-button" onClick={installApp} aria-label="Install HealthyDay app" title={appInstalled ? 'Install or open HealthyDay' : 'Install HealthyDay'}><Download size={15}/><span>Install App</span></button><button className="top-icon" onClick={enableNotifications} title={notifications ? "Notifications enabled — test notification" : "Enable notifications"} aria-label={notifications ? "Test notifications" : "Enable notifications"}><Bell size={17}/>{notifications && <i/>}</button><button className="theme-toggle" onClick={() => setDark(!dark)} aria-label="Toggle dark mode">{dark ? <Sun size={16}/> : <Moon size={16}/>}</button></div></header>
     <div className={`content-wrap ${doctorMode ? 'doctor-content' : ''}`} id="today">{doctorMode ? <section className="doctor-view" aria-labelledby="doctor-heading">
       <div className="doctor-heading-row"><div><div className="eyebrow">PRIVATE WELLNESS SUMMARY</div><h1 id="doctor-heading">Doctor View<span> · </span>{diagnosticData.patientName || (patientSnapshot ? 'Imported patient' : 'Guest day')}</h1><p className="intro">A concise snapshot of hydration, medication, nutrition, and sleep-plan tracking.</p></div><span className="doctor-source"><span className="green-dot"/>{patientSnapshot ? 'Imported snapshot' : 'This device'}</span></div>
       <div className="doctor-toolbar">{patientSnapshot && <button className="doctor-action" onClick={() => { setPatientSnapshot(null); setSnapshotError(''); }}><ArrowRight size={15}/> Return to my day</button>}<button className="doctor-action" onClick={() => window.print()}><Printer size={15}/> Print report</button><button className="sync-primary doctor-export" onClick={downloadDoctorReport}><Download size={15}/> Export Doctor Report</button><button className="doctor-action" onClick={() => snapshotFileRef.current?.click()} aria-label="Import patient snapshot"><FileUp size={15}/> Import Patient Snapshot</button><input ref={snapshotFileRef} type="file" accept="application/json,.json" aria-label="Import patient snapshot file" hidden onChange={e => { importPatientSnapshot(e.target.files?.[0]); e.currentTarget.value = ''; }}/></div>
