@@ -15,9 +15,8 @@ Open [http://localhost:3000](http://localhost:3000). Guest mode works immediatel
 ## Features
 
 - **Reverse sleep planner:** enter tomorrow's first event and preparation/commute time; bedtime suggestions count back 7.5 and 9 hours (five or six 90-minute cycles) and a caffeine cutoff eight hours before the 7.5-hour bedtime suggestion.
-- **Daily timeline:** recurring meal, water, and supplement reminders plus custom classes, meetings, tasks, and personal events. Daily completion resets at the device's local calendar date; recent local daily nutrition/hydration summaries are retained for up to 90 days. Browser notifications can vibrate on supported devices while the app is open; reliable closed-app alarms require a push-notification backend and device permission.
+- **Daily timeline & notifications:** add custom classes, meetings, tasks, and personal events. Daily completion resets at the device's local calendar date; recent local daily nutrition/hydration summaries are retained for up to 90 days. On supported HTTPS browsers, enable notifications with the bell button. Scheduled reminders can appear while the website or installed PWA is open; vibration depends on device/browser support. Notifications after the app/browser is fully closed require a configured Web Push backend and are not claimed as available yet.
 - **Meal snapshot:** analyze a meal description or photo using Groq Vision, or enter calories and macros manually. AI results are estimates, not medical advice.
-- **Watch Glance Mode:** a compact view of the next reminder and hydration progress.
 - **Calendar export:** downloads a standard `.ics` file containing the day's reminders and display alarms, which can be imported into a calendar/watch ecosystem.
 - **Theme toggle:** light and dark themes.
 - **Installable PWA:** standalone web app manifest, scalable SVG app icons, and a small offline shell service worker. Use **Install App** in a supported browser; on iPhone/iPad Safari, tap Share → Add to Home Screen.
