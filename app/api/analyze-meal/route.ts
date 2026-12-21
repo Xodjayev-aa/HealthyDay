@@ -14,8 +14,8 @@ export async function POST(request: NextRequest) {
   const mealName = typeof body.mealName === 'string' ? body.mealName.trim().slice(0, 300) : '';
   const image = typeof body.image === 'string' ? body.image : '';
   if (!mealName && !image) return jsonError('Add a meal name or photo to continue.', 400);
-  if (image && (!/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(image) || image.length > 5_600_000)) {
-    return jsonError('Use a valid JPG, PNG, WEBP or GIF image no larger than 4 MB. You can also enter nutrition manually.', 400);
+  if (image && (!/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(image) || image.length > 4_250_000)) {
+    return jsonError('Use a valid JPG, PNG, WEBP or GIF image no larger than 3 MB. You can also enter nutrition manually.', 400);
   }
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) return jsonError('AI estimates are not configured yet. Add a meal below, or enter a manual estimate.', 503);
