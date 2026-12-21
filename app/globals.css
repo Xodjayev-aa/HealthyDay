@@ -23,3 +23,21 @@
 .timeline-icon.meeting{background:#f8efe8;color:#ad805c}
 .timeline-icon.task{background:#edf3f7;color:#68859a}
 .timeline-icon.personal{background:#f3eff8;color:#927ba7}
+
+/* Accessibility refinements: stronger text contrast and comfortable touch targets. */
+.eyebrow,.nav-caption,.breadcrumbs,.intro,.stat-trend,.soft-tag,.stat-label span,
+.stat-bottom,.macro-row,.timeline-meta,.timeline-time,.timeline-copy span,
+.panel-description,.caffeine-note,.footer,.meal-or,.upload-box small,
+.manual-link,.reset-meal,.watch-event-time,.watch-date,.watch-label,
+.input-grid label,.manual-form label,.day-badge{color:#59665e}
+.check-button{width:24px;height:24px;min-width:24px;min-height:24px}
+.remove-photo{width:24px;height:24px;min-width:24px;min-height:24px}
+.panel-icon{min-width:28px;min-height:28px}
+button,a,[role=button]{touch-action:manipulation}
+.dark .eyebrow,.dark .nav-caption,.dark .breadcrumbs,.dark .intro,.dark .stat-trend,
+.dark .soft-tag,.dark .stat-label span,.dark .stat-bottom,.dark .macro-row,
+.dark .timeline-meta,.dark .timeline-time,.dark .timeline-copy span,
+.dark .panel-description,.dark .caffeine-note,.dark .footer,.dark .meal-or,
+.dark .upload-box small,.dark .manual-link,.dark .reset-meal,.dark .watch-event-time,
+.dark .watch-date,.dark .watch-label,.dark .input-grid label,.dark .manual-form label,
+.dark .day-badge{color:#c0cbc2}
