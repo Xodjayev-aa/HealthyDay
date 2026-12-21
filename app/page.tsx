@@ -202,12 +202,12 @@ export default function Home() {
               done: sameDay ? Boolean(item.done) : false,
             })));
           }
+          setMealLog(sameDay && Array.isArray(data.meals) ? data.meals as MealLogItem[] : []);
+          setActualBedtime(sameDay && typeof data.actual_bedtime === 'string' ? data.actual_bedtime : '');
         }
         if (typeof data.first_event === 'string') setFirstEvent(data.first_event);
-        if (sameDay) {
-          if (Array.isArray(data.meals)) setMealLog(data.meals as MealLogItem[]);
-          if (typeof data.actual_bedtime === 'string') setActualBedtime(data.actual_bedtime);
-          if (typeof data.prep_minutes === 'number' && Number.isFinite(data.prep_minutes)) setPrep(Math.max(0, Math.min(240, data.prep_minutes)));
+        if (typeof data.prep_minutes === 'number' && Number.isFinite(data.prep_minutes)) {
+          setPrep(Math.max(0, Math.min(240, data.prep_minutes)));
         }
       }
       setCloudLoadedFor(userId);
