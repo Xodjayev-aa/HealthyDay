@@ -50,11 +50,17 @@ create table public.healthyday_state (
   water_ml integer not null default 0,
   reminders jsonb not null default '[]'::jsonb,
   first_event text not null default '08:00',
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  meals jsonb not null default '[]'::jsonb,
+  actual_bedtime text not null default '',
+  prep_minutes integer not null default 45
 );
 -- If you created the table before Google sign-in was added:
 alter table public.healthyday_state add column if not exists first_event text not null default '08:00';
 alter table public.healthyday_state add column if not exists day_key text not null default '';
+alter table public.healthyday_state add column if not exists meals jsonb not null default '[]'::jsonb;
+alter table public.healthyday_state add column if not exists actual_bedtime text not null default '';
+alter table public.healthyday_state add column if not exists prep_minutes integer not null default 45;
 
 alter table public.healthyday_state enable row level security;
 create policy "Guest can save demo snapshot" on public.healthyday_state
@@ -63,7 +69,7 @@ create policy "Users manage their own snapshot" on public.healthyday_state
   for all to authenticated using (auth.uid()::text = id) with check (auth.uid()::text = id);
 ```
 
-Guest Mode remains the default. When Supabase is configured, **Sign in with Google** uses Supabase OAuth (new users are created automatically); the signed-in name/email appears in the header and profile. HealthyDay automatically upserts `water_ml`, `reminders`, and `first_event` to the `healthyday_state` row whose `id` is the authenticated user's ID. The manual sync button saves to that account when signed in, or to the shared `guest` row otherwise. The guest row is a public demo convenience, not a private account; do not put sensitive data there. RLS restricts authenticated rows to `auth.uid()`. For Google OAuth, enable the Google provider in Supabase **Authentication → Providers**, configure the Google OAuth credentials, and add both local and deployed app origins to Supabase **Authentication → URL Configuration → Redirect URLs** (the OAuth callback URL shown by Supabase belongs in Google Cloud Console).
+Guest Mode remains the default. When Supabase is configured, **Sign in with Google** uses Supabase OAuth (new users are created automatically); the signed-in name/email appears in the header and profile. HealthyDay automatically upserts `water_ml`, `reminders`, `first_event`, `meals`, `actual_bedtime`, and `prep_minutes` to the `healthyday_state` row whose `id` is the authenticated user's ID. For an existing Supabase project, apply `supabase/migrations/20261221_sync_full_daily_state.sql` in the SQL Editor before deploying this update; the migration adds columns without deleting existing data. The manual sync button saves to that account when signed in, or to the shared `guest` row otherwise. The guest row is a public demo convenience, not a private account; do not put sensitive data there. RLS restricts authenticated rows to `auth.uid()`. For Google OAuth, enable the Google provider in Supabase **Authentication → Providers**, configure the Google OAuth credentials, and add both local and deployed app origins to Supabase **Authentication → URL Configuration → Redirect URLs** (the OAuth callback URL shown by Supabase belongs in Google Cloud Console).
 
 ## Deploy to Vercel
 

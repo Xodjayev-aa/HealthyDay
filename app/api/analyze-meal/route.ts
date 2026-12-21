@@ -42,8 +42,16 @@ export async function POST(request: NextRequest) {
     const status = upstream.status === 429 ? 429 : upstream.status === 401 || upstream.status === 403 ? 503 : upstream.status >= 500 ? 503 : 502;
     const message = upstream.status === 429 ? 'Meal analysis is busy right now. Please wait a moment or enter nutrition manually.'
       : upstream.status === 401 || upstream.status === 403 ? 'Meal analysis is not configured correctly. Please enter nutrition manually.'
+      : upstream.status === 404 ? 'The meal analysis model is temporarily unavailable. Please try again or enter nutrition manually.'
+      : upstream.status === 405 ? 'The meal analysis service rejected this request. Please try again or enter nutrition manually.'
       : 'Meal analysis could not process that request. Try again or enter nutrition manually.';
-    console.error('Groq meal analysis failed:', upstream.status);
+    let providerMessage = '';
+    try {
+      const payload: unknown = await upstream.json();
+      const error = payload && typeof payload === 'object' ? (payload as { error?: { message?: unknown } }).error : undefined;
+      if (typeof error?.message === 'string') providerMessage = error.message.slice(0, 240);
+    } catch { /* provider may return a non-JSON error body */ }
+    console.error('Groq meal analysis failed:', { status: upstream.status, model, providerMessage });
     return jsonError(message, status);
   }
   try {
@@ -58,8 +66,9 @@ export async function POST(request: NextRequest) {
       return Math.round(number);
     };
     if (!Array.isArray(data.foods) || !['calories', 'protein', 'carbs', 'fats'].every(key => key in data)) throw new Error('Missing nutrition fields');
+    const foods = data.foods.filter((food): food is string => typeof food === 'string').map(food => food.trim().slice(0, 80)).filter(Boolean).slice(0, 10);
     return NextResponse.json({
-      foods: data.foods.filter((food): food is string => typeof food === 'string').map(food => food.slice(0, 80)).slice(0, 10),
+      foods,
       calories: nutritionValue(data.calories), protein: nutritionValue(data.protein),
       carbs: nutritionValue(data.carbs), fats: nutritionValue(data.fats),
       disclaimer: 'Nutrition estimates are approximate and are not medical advice.',

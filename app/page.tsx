@@ -184,7 +184,7 @@ export default function Home() {
     if (!userId) { setCloudLoadedFor(null); return; }
     let active = true;
     setCloudLoadedFor(null);
-    client.from('healthyday_state').select('water_ml, reminders, first_event, day_key').eq('id', userId).maybeSingle().then(({ data, error }) => {
+    client.from('healthyday_state').select('water_ml, reminders, first_event, day_key, meals, actual_bedtime, prep_minutes').eq('id', userId).maybeSingle().then(({ data, error }) => {
       if (!active) return;
       if (error) console.error('HealthyDay account restore failed:', error.message);
       if (data) {
@@ -202,8 +202,13 @@ export default function Home() {
               done: sameDay ? Boolean(item.done) : false,
             })));
           }
+          setMealLog(sameDay && Array.isArray(data.meals) ? data.meals as MealLogItem[] : []);
+          setActualBedtime(sameDay && typeof data.actual_bedtime === 'string' ? data.actual_bedtime : '');
         }
         if (typeof data.first_event === 'string') setFirstEvent(data.first_event);
+        if (typeof data.prep_minutes === 'number' && Number.isFinite(data.prep_minutes)) {
+          setPrep(Math.max(0, Math.min(240, data.prep_minutes)));
+        }
       }
       setCloudLoadedFor(userId);
     });
@@ -220,12 +225,15 @@ export default function Home() {
         reminders,
         first_event: firstEvent,
         day_key: activeDayKey,
+        meals: mealLog,
+        actual_bedtime: actualBedtime,
+        prep_minutes: prep,
         updated_at: new Date().toISOString(),
       }, { onConflict: 'id' });
       if (error) console.error('HealthyDay account sync failed:', error.message);
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [authUser?.id, localStateLoaded, cloudLoadedFor, water, reminders, firstEvent, activeDayKey]);
+  }, [authUser?.id, localStateLoaded, cloudLoadedFor, water, reminders, firstEvent, activeDayKey, mealLog, actualBedtime, prep]);
   useEffect(() => {
     const updateClientClock = () => {
       const now = new Date();
@@ -411,6 +419,9 @@ export default function Home() {
         reminders,
         first_event: firstEvent,
         day_key: activeDayKey,
+        meals: mealLog,
+        actual_bedtime: actualBedtime,
+        prep_minutes: prep,
         updated_at: new Date().toISOString(),
       }, { onConflict: 'id' });
       if (error) throw error;
