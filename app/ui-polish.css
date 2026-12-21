@@ -1,0 +1,45 @@
+/* Readability polish: clearer default-empty schedule and larger supporting text. */
+.timeline-list.is-empty {
+  min-height: 142px;
+  display: grid;
+  place-items: center;
+}
+.schedule-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: 290px;
+  padding: 18px 10px;
+  color: var(--muted);
+  text-align: center;
+}
+.schedule-empty > svg { color: var(--green); }
+.schedule-empty b { color: var(--text); font-size: 13px; }
+.schedule-empty span { font-size: 11px; line-height: 1.55; }
+.panel-description { font-size: 11px; line-height: 1.55; }
+.timeline-meta { font-size: 10px; }
+.timeline-meta button { font-size: 10px; }
+.timeline-time { font-size: 10px; }
+.timeline-copy b { font-size: 12px; }
+.timeline-copy span { font-size: 10px; line-height: 1.45; }
+.add-reminder { min-height: 36px; font-size: 11px; }
+.schedule-add-form label { font-size: 11px; }
+.schedule-add-form input, .schedule-add-form select { height: 40px; font-size: 12px; }
+.schedule-add-actions button { min-height: 36px; font-size: 11px; }
+.meal-result { padding: 14px; }
+.meal-result h3 { font-size: 14px; line-height: 1.4; }
+.result-calories { font-size: 22px; }
+.result-calories span { font-size: 10px; }
+.result-macros { font-size: 10px; gap: 14px; flex-wrap: wrap; }
+.meal-result > small { font-size: 9px; line-height: 1.5; }
+.reset-meal { font-size: 10px; }
+
+@media (max-width: 620px) {
+  .schedule-empty { max-width: 310px; }
+  .schedule-empty b { font-size: 14px; }
+  .schedule-empty span { font-size: 12px; }
+  .timeline-copy b { font-size: 13px; }
+  .timeline-copy span, .timeline-time { font-size: 11px; }
+  .meal-result h3 { font-size: 15px; }
+  .result-macros { gap: 9px; }
+}
